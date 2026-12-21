@@ -92,6 +92,9 @@ mark{background:light-dark(#f3dfb0,#5a4a22);color:inherit;border-radius:3px;padd
 .linkb{background:none;border:0;color:var(--acc);font:inherit;font-size:14px;cursor:pointer;padding:4px 2px;text-decoration:underline}
 .srcl{margin-top:6px}
 #lj{margin-top:12px}
+.hardrow{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:8px 0;border-top:1px solid var(--line)}
+.backbtn[hidden]{display:none}
+main{padding-bottom:calc(90px + env(safe-area-inset-bottom))}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -102,6 +105,7 @@ mark{background:light-dark(#f3dfb0,#5a4a22);color:inherit;border-radius:3px;padd
 </div></header>
 <nav><div class="wrap" id="nav"></div></nav>
 <main><div class="wrap" id="app"></div></main>
+<button class="btn backbtn" id="backfloat" hidden></button>
 <script>
 // Данные для тренажёра 中国概况. Все ответы взяты из презентаций преподавателя.
 // x:1 — факт НЕ найден в тексте слайдов, добавлен из общих знаний (помечается на сайте).
@@ -632,7 +636,12 @@ const shuffle=a=>shuffleR(a,Math.random);
 let store={};try{store=JSON.parse(localStorage.getItem('zggk')||'{}')}catch(e){}
 store.err=store.err||{};store.sel=store.sel||Object.keys(LECTURES);store.sess=store.sess||{};
 const save=()=>{try{localStorage.setItem('zggk',JSON.stringify(store))}catch(e){}};
-const mark=(id,ok)=>{if(ok){if(store.err[id])store.err[id]--;if(store.err[id]<=0)delete store.err[id]}else store.err[id]=(store.err[id]||0)+2;save()};
+// Ошибки: m — сколько раз ошибся, s — сколько раз подряд ответил верно после последней ошибки.
+// Задание уходит из ошибок после need(e) верных ответов подряд: 2 (1 ошибка), 3 (2–3 ошибки), 4 (4+ ошибок).
+for(const k in store.err)if(typeof store.err[k]==='number')store.err[k]={m:Math.max(1,Math.ceil(store.err[k]/2)),s:0};
+const need=e=>e.m<=1?2:e.m<=3?3:4;
+const mark=(id,ok)=>{const e=store.err[id];if(!ok){store.err[id]={m:(e?e.m:0)+1,s:0,t:Date.now()}}else if(e){e.s++;if(e.s>=need(e))delete store.err[id]}save()};
+const prio=id=>{const e=store.err[id];return e?e.m*2-e.s*1.5+Math.random():0};
 
 const norm=s=>String(s).replace(/[\s，,、。.．·・•《》〈〉“”"'‘’（）()；;：:!！?？\-—_\/]/g,'').replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)).toLowerCase();
 const core=s=>{s=norm(s).replace(/^第/,'');while(s.length>1&&/[年个省市万族人岛朝代国]$/.test(s))s=s.slice(0,-1);return s};
@@ -694,16 +703,17 @@ function srcBlock(it){
 
 // ---------- навигация
 const MODES=[['home','Главная'],['fill','Пропуски'],['mc','Тест'],['open','Открытые'],['table','Таблица учений'],['exam','Пробный экзамен'],['err','Ошибки'],['notes','Конспект'],['src','Лекции']];
-let cur='home',srcTarget=null;
-function go(m){cur=m;history.replaceState(null,'',m==='home'?location.pathname+location.search:'#'+m);
+let cur='home',srcTarget=null;const TASKS=['fill','mc','open','table','exam','err'];const TNAME={fill:'Пропуски',mc:'Тест',open:'Открытые',table:'Таблица учений',exam:'Пробный экзамен',err:'Ошибки'};
+function go(m){cur=m;if(TASKS.includes(m)){store.lastTask=m;save()}history.replaceState(null,'',m==='home'?location.pathname+location.search:'#'+m);
   $('#nav').innerHTML=MODES.map(([k,t])=>`<button class="${k===cur?'on':''}" data-m="${k}">${t}${k==='err'?' ('+Object.keys(store.err).length+')':''}</button>`).join('');
   ({home,fill:runFill,mc:runMC,open:runOpen,table:()=>runTable('table'),exam,err:errMode,notes,src:lectures})[m]();
+  const bk=$('#backfloat');const lt=store.lastTask;if(lt&&!TASKS.includes(m)){bk.hidden=false;bk.textContent='← Вернуться к заданию: '+TNAME[lt]+(lt==='err'&&store.errCur&&ERRD[store.errCur]?' ('+ERRD[store.errCur][2].split(': ')[1]+')':'');bk.onclick=()=>{srcTarget=null;go(lt)}}else bk.hidden=true;
   if(!(m==='src'&&srcTarget))window.scrollTo(0,0);
   $('#nav .on')?.scrollIntoView({inline:'center',block:'nearest'});
 }
-$('#nav').addEventListener('click',e=>{const b=e.target.closest('button');if(b){store.back=null;srcTarget=null;save();go(b.dataset.m)}});
+$('#nav').addEventListener('click',e=>{const b=e.target.closest('button');if(b){srcTarget=null;go(b.dataset.m)}});
 app.addEventListener('click',e=>{const b=e.target.closest('[data-src]');if(!b)return;const [l,i]=b.dataset.src.split(':').map(Number);const it=byId[b.dataset.it]||PEOPLE_IT[b.dataset.it];
-  srcTarget={l,i,terms:it?findSrc(it)?.terms||[]:[]};store.back=cur;save();go('src')});
+  srcTarget={l,i,terms:it?findSrc(it)?.terms||[]:[]};go('src')});
 const PEOPLE_IT={};PEOPLE.forEach((p,i)=>PEOPLE_IT['p'+i]={id:'p'+i,l:9,q:p.n,terms:[p.n.split('|')[0],...p.k]});
 
 function lectPicker(){return `<div class="lects" id="lp">${Object.entries(LECTURES).map(([k,v])=>`<label><input type="checkbox" value="${k}" ${store.sel.includes(k)?'checked':''}>${esc(v)}</label>`).join('')}</div>
@@ -730,18 +740,18 @@ function home(){
 }
 
 // ---------- колода с сохранением
-function deck(key,makeIds,render,title,onEnd){
+function deck(key,makeIds,render,title,onEnd,retry){
   let S=store.sess[key];
   if(!S||!S.ids){S=store.sess[key]={ids:makeIds(),i:0,score:0,cur:null};save()}
-  const items=S.ids.map(id=>byId[id]).filter(Boolean),total=items.length;
+  const items=S.ids.map(id=>byId[id]).filter(Boolean);let total=items.length;
   const restart=()=>{delete store.sess[key];save();deck(key,makeIds,render,title,onEnd)};
   if(!total){app.innerHTML=`<div class="card"><h2>${title}</h2><p>Нет заданий для выбранных лекций.</p>${lectPicker()}<div class="row" style="margin-top:10px"><button class="btn" id="rs">Начать</button></div></div>`;bindPicker();$('#rs').onclick=restart;return}
   const next=()=>{
-    if(S.i>=total){const pc=Math.round(S.score/total*100);app.innerHTML=`<div class="card"><h2>${title}: итог</h2><div class="big">${+S.score.toFixed(1)} / ${total}</div><p>${pc}% верно. ${pc>=90?'Отлично!':pc>=70?'Хорошо, повтори ошибки.':'Нужно ещё повторить — зайди в «Ошибки».'}</p><div class="row" id="endrow"><button class="btn" id="again">Начать заново</button><button class="btn alt" id="toerr">К ошибкам</button></div></div>`;$('#again').onclick=restart;$('#toerr').onclick=()=>go('err');onEnd&&onEnd(S.score,total);return}
-    const it=items[S.i];
+    total=items.length;if(S.i>=total){const pc=Math.round(S.score/total*100);app.innerHTML=`<div class="card"><h2>${title}: итог</h2><div class="big">${+S.score.toFixed(1)} / ${total}</div><p>${pc}% верно. ${pc>=90?'Отлично!':pc>=70?'Хорошо, повтори ошибки.':'Нужно ещё повторить — зайди в «Ошибки».'}</p><div class="row" id="endrow"><button class="btn" id="again">Начать заново</button><button class="btn alt" id="toerr">К ошибкам</button></div></div>`;$('#again').onclick=restart;$('#toerr').onclick=()=>go('err');onEnd&&onEnd(S.score,total);return}
+    total=items.length;const it=items[S.i];
     app.innerHTML=`<div class="card"><div class="row meta" style="justify-content:space-between"><span>${title} · ${S.i+1} из ${total} · верно: ${+S.score.toFixed(1)}</span><button class="btn small alt" id="rs">Начать заново</button></div><div class="bar"><i style="width:${S.i/total*100}%"></i></div><div id="slot"></div></div>`;
     let armed=false;$('#rs').onclick=e=>{if(S.i===0&&!S.cur)return restart();if(!armed){armed=true;e.target.textContent='Точно? Нажми ещё раз';return}restart()};
-    render(it,$('#slot'),ok=>{S.score+=ok===true?1:(+ok||0);S.i++;S.cur=null;save();next();window.scrollTo(0,0)},S.cur||{},o=>{S.cur=o;save()});
+    render(it,$('#slot'),ok=>{const good=ok===true||ok===1;S.score+=ok===true?1:(+ok||0);S.re=S.re||{};if(retry&&!good&&!S.re[it.id]){S.re[it.id]=1;S.ids.splice(Math.min(S.i+4,S.ids.length),0,it.id);items.splice(Math.min(S.i+4,items.length),0,it)}S.i++;S.cur=null;save();next();window.scrollTo(0,0)},S.cur||{},o=>{S.cur=o;save()});
   };next();
 }
 
@@ -757,19 +767,19 @@ function fillCard(it,slot,done,sv,persist){
     $('#fr').innerHTML=`<div class="res ${ok?'ok':'bad'}">${ok?'Верно!':'Неверно'+(extra||'')+'.'} Ответ: <b class="ans">${esc(ans)}</b></div>${srcBlock(it)}<div class="row" style="margin-top:12px">${ok?'':'<button class="btn small alt" id="iwr">Я был прав (засчитать)</button>'}<button class="btn" id="nx">Дальше →</button></div>`;
     $('#fchk').disabled=true;$('#dk').disabled=true;inp.readOnly=true;
     $('#nx').onclick=()=>done(sv.ok);
-    const iw=$('#iwr');if(iw)iw.onclick=()=>{sv.ok=true;persist(sv);mark(it.id,true);mark(it.id,true);iw.remove();$('#fr .res').className='res ok'};
+    const iw=$('#iwr');if(iw)iw.onclick=()=>{sv.ok=true;persist(sv);if(sv.prev)store.err[it.id]=sv.prev;else delete store.err[it.id];save();mark(it.id,true);iw.remove();$('#fr .res').className='res ok'};
   };
   const check=giveUp=>{
     const u=inp.value;let ok=false,extra='';
     if(isSet){const need=it.a.set,got=splitList(u);const hit=need.filter(n=>got.some(g=>same(g,n)));ok=hit.length===need.length&&!giveUp;extra=!ok&&hit.length?` (угадано ${hit.length} из ${need.length})`:''}
     else ok=!giveUp&&it.a.some(a=>same(u,a));
-    mark(it.id,ok);sv={v:u,checked:1,ok,extra};persist(sv);show(ok,extra);$('#nx').focus();
+    sv={v:u,checked:1,ok,extra,prev:store.err[it.id]?{...store.err[it.id]}:null};mark(it.id,ok);persist(sv);show(ok,extra);$('#nx').focus();
   };
   if(sv.checked)show(sv.ok,sv.extra);else inp.focus();
   $('#ff').onsubmit=e=>{e.preventDefault();if(!inp.readOnly)check(false)};
   $('#dk').onclick=()=>{if(!inp.readOnly)check(true)};
 }
-const pick=(arr,n)=>shuffle(arr.filter(inSel)).slice(0,n).map(x=>x.id);
+const pick=(arr,n)=>{const pool=arr.filter(inSel);const er=pool.filter(x=>store.err[x.id]).sort((a,b)=>prio(b.id)-prio(a.id)).slice(0,Math.round(n*.3));const rest=shuffle(pool.filter(x=>!er.includes(x))).slice(0,n-er.length);return shuffle([...er,...rest]).map(x=>x.id)};
 function runFill(){deck('fill',()=>pick(fills,25),fillCard,'Пропуски')}
 
 // ---------- тест
@@ -811,8 +821,8 @@ function runOpen(){deck('open',()=>pick(opens,10),openCard,'Открытые в�
 const COLS=[['n','人物 Имя'],['s','学派 Школа'],['e','时代 Эпоха'],['c','国 Царство'],['w','著作 Сочинение'],['i','主要思想 Идеи']];
 function runTable(key,opts={}){
   let T=store.sess[key];
-  const fresh=o=>{const n=o.n||6;T=store.sess[key]={o,rows:shuffle(PEOPLE.map((_,i)=>i)).slice(0,n).map(pi=>{const p=PEOPLE[pi];const avail=COLS.filter(([k])=>p[k]&&(k==='w'||k==='i'));return{pi,clue:o.clueName||!avail.length?'n':(Math.random()<.5?'n':avail[Math.random()*avail.length|0][0])}}),vals:{},checked:0};save()};
-  if(!T||!T.rows)fresh({clueName:opts.clueName,n:opts.n});
+  const fresh=o=>{const n=o.n||6;const pe=pi=>Object.keys(store.err).filter(k=>k.startsWith('tb'+pi)&&/^tb\d+[a-z]$/.test(k)&&k.slice(2,-1)==String(pi)).reduce((s,k)=>s+store.err[k].m,0);T=store.sess[key]={o,rows:(o.errFirst?shuffle(PEOPLE.map((_,i)=>i)).sort((x,y)=>pe(y)-pe(x)):shuffle(PEOPLE.map((_,i)=>i))).slice(0,n).map(pi=>{const p=PEOPLE[pi];const avail=COLS.filter(([k])=>p[k]&&(k==='w'||k==='i'));return{pi,clue:o.clueName||!avail.length?'n':(Math.random()<.5?'n':avail[Math.random()*avail.length|0][0])}}),vals:{},checked:0};save()};
+  if(!T||!T.rows)fresh({clueName:opts.clueName,n:opts.n,errFirst:opts.errFirst});
   const host=opts.host||app;
   const rows=T.rows.map(r=>({...r,p:PEOPLE[r.pi]}));
   host.innerHTML=`<div class="card"><h2>Таблица учений</h2><p class="meta">В каждой строке дана одна подсказка (имя, сочинение или идеи) — заполни остальные клетки. «—» значит, что в слайдах этих данных нет. Идеи проверяются по ключевым словам. Введённое сохраняется автоматически.</p>
@@ -852,27 +862,43 @@ function exam(){
 }
 
 // ---------- ошибки
+const ERRD={errf:[()=>fills,fillCard,'Ошибки: пропуски'],errm:[()=>mcs,mcCard,'Ошибки: тест'],erro:[()=>opens,openCard,'Ошибки: открытые']};
+function errDeck(k){const [src,card,title]=ERRD[k];store.errCur=k;save();
+  deck(k,()=>src().filter(x=>store.err[x.id]).sort((x,y)=>prio(y.id)-prio(x.id)).slice(0,20).map(x=>x.id),card,title,()=>{},true);
+  const c=app.querySelector('.card');c.insertAdjacentHTML('afterbegin','<button class="linkb" id="tomenu">← Меню ошибок</button>');
+  $('#tomenu').onclick=()=>{store.errCur=null;save();errMode()};
+  // после «Начать заново» и «Дальше» кнопка меню должна оставаться
+  new MutationObserver((_,o)=>{if(!store.errCur||cur!=='err'){o.disconnect();return}const c=app.querySelector('.card');if(c&&!$('#tomenu')){c.insertAdjacentHTML('afterbegin','<button class="linkb" id="tomenu">← Меню ошибок</button>');$('#tomenu').onclick=()=>{o.disconnect();store.errCur=null;save();errMode()}}if(cur!=='err')o.disconnect()}).observe(app,{childList:true});
+}
 function errMode(){
-  const F=fills.filter(f=>store.err[f.id]),M=mcs.filter(m=>store.err[m.id]),O=opens.filter(o=>store.err[o.id]);const T=Object.keys(store.err).filter(i=>i.startsWith('tb')).length;
-  app.innerHTML=`<div class="card"><h2>Работа над ошибками</h2><p>Задание уходит из списка, когда ответишь на него верно 2 раза подряд.</p>
-  <div class="row"><button class="btn" id="ef" ${F.length?'':'disabled'}>Пропуски (${F.length})</button><button class="btn" id="em" ${M.length?'':'disabled'}>Тест (${M.length})</button><button class="btn" id="eo" ${O.length?'':'disabled'}>Открытые (${O.length})</button><button class="btn alt" id="et">Таблица (ошибок в клетках: ${T})</button></div>
+  const k=store.errCur;if(k&&ERRD[k]&&store.sess[k]){errDeck(k);return}
+  const cnt=a=>a.filter(x=>store.err[x.id]).length;
+  const F=cnt(fills),M=cnt(mcs),O=cnt(opens),T=Object.keys(store.err).filter(i=>i.startsWith('tb')).length;
+  const hard=[...fills,...mcs,...opens].filter(x=>store.err[x.id]).sort((x,y)=>store.err[y.id].m-store.err[x.id].m||store.err[x.id].s-store.err[y.id].s).slice(0,8);
+  const part=(k,n,t)=>{const S=store.sess[k];const go=S&&S.ids&&S.i<S.ids.length;return`<button class="btn" data-e="${k}" ${n||go?'':'disabled'}>${t} (${n})${go?` · продолжить ${S.i+1}/${S.ids.length}`:''}</button>`};
+  app.innerHTML=`<div class="card"><h2>Работа над ошибками</h2>
+  <div class="row">${part('errf',F,'Пропуски')}${part('errm',M,'Тест')}${part('erro',O,'Открытые')}<button class="btn alt" id="et">Таблица (ошибок в клетках: ${T})</button></div>
+  <details style="margin-top:14px"><summary class="meta" style="cursor:pointer">Как работает повторение ошибок</summary>
+  <ul class="meta">
+  <li>Ошибся — задание попадает сюда, и счётчик ошибок по нему растёт.</li>
+  <li>Задание уходит отсюда, когда ответишь верно несколько раз подряд: 2 раза, если ошибся 1 раз; 3 раза, если 2–3 ошибки; 4 раза, если ошибался чаще. Больше 4 раз подряд не нужно никогда.</li>
+  <li>Новая ошибка обнуляет серию верных ответов.</li>
+  <li>Чем больше ошибок по заданию, тем раньше оно идёт в подборке (по 20 за раз). Если ошибся в подборке, задание ещё раз появится через 4 карточки.</li>
+  <li>В обычных режимах примерно треть заданий — твои ошибки, так они всплывают чаще.</li>
+  <li>«Я был прав» отменяет засчитанную ошибку.</li></ul></details>
+  ${hard.length?`<h3 style="margin-top:16px;font-size:18px">Самые трудные</h3>${hard.map(x=>{const e=store.err[x.id];return`<div class="hardrow"><span>${esc(x.q)}</span><span class="meta">ошибок: ${e.m} · верно подряд: ${e.s}/${need(e)}</span></div>`}).join('')}`:''}
   <div class="row" style="margin-top:14px"><button class="btn small alt" id="clr">Очистить все ошибки</button></div></div>`;
-  const ids=a=>()=>shuffle(a).map(x=>x.id);
-  $('#ef').onclick=()=>{delete store.sess.errf;deck('errf',ids(F),fillCard,'Ошибки: пропуски')};
-  $('#em').onclick=()=>{delete store.sess.errm;deck('errm',ids(M),mcCard,'Ошибки: тест')};
-  $('#eo').onclick=()=>{delete store.sess.erro;deck('erro',ids(O),openCard,'Ошибки: открытые')};
-  $('#et').onclick=()=>go('table');
-  let armed=false;$('#clr').onclick=e=>{if(!armed){armed=true;e.target.textContent='Нажми ещё раз, чтобы очистить';return}store.err={};save();go('err')};
+  app.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{const k=b.dataset.e,S=store.sess[k];if(!(S&&S.ids&&S.i<S.ids.length))delete store.sess[k];errDeck(k)});
+  $('#et').onclick=()=>{delete store.sess.table;runTable('table',{errFirst:1,clueName:1});store.lastTask='table';cur='table';save();go('table')};
+  let armed=false;$('#clr').onclick=e=>{if(!armed){armed=true;e.target.textContent='Нажми ещё раз, чтобы очистить';return}store.err={};['errf','errm','erro'].forEach(k=>delete store.sess[k]);store.errCur=null;save();go('err')};
 }
 
 // ---------- лекции
 function lectures(){
-  const back=store.back&&store.back!=='src'?store.back:null;
   app.innerHTML=`<div class="card"><h2>Тексты лекций</h2><p class="meta">Весь текст презентаций учителя по слайдам. Картинки и диаграммы сюда не попали.</p><input type="text" id="sq" placeholder="Поиск по тексту, например 鄱阳湖" lang="zh">
   <div class="lects" id="lj">${Object.entries(LECTURES).map(([k,v])=>`<button class="btn small alt" data-j="${k}">${esc(v)}</button>`).join('')}</div></div>
   <div id="lt">${Object.entries(LECTURES).map(([k,v])=>`<h2 id="L${k}" style="margin:22px 4px 10px">${esc(v)}</h2>${(SOURCES[k]||[]).map(([lab,t],i)=>`<div class="card slide" id="s-${k}-${i}" data-n="${esc(norm(t))}"><div class="meta">${esc(lab)}</div><div class="st">${esc(t.replace(/[ \t]{2,}/g,' ')).replace(/\n/g,'<br>')}</div></div>`).join('')}`).join('')}</div>
-  ${back?`<button class="btn backbtn" id="bk">← Вернуться к заданию</button>`:''}`;
-  if(back)$('#bk').onclick=()=>{store.back=null;srcTarget=null;save();go(back)};
+`;
   $('#lj').onclick=e=>{const b=e.target.closest('[data-j]');if(b)document.getElementById('L'+b.dataset.j).scrollIntoView()};
   const sq=$('#sq');sq.oninput=()=>{const q=norm(sq.value);app.querySelectorAll('.slide').forEach(s=>{s.hidden=q&&!s.dataset.n.includes(q);const st=s.querySelector('.st');st.innerHTML=q?hl(st.textContent,[sq.value.trim()]):st.innerHTML.replace(/<\/?mark>/g,'')})};
   if(srcTarget){const el=document.getElementById(`s-${srcTarget.l}-${srcTarget.i}`);if(el){const st=el.querySelector('.st');st.innerHTML=hl(st.innerText,srcTarget.terms).replace(/\n/g,'<br>');el.classList.add('target');requestAnimationFrame(()=>el.scrollIntoView({block:'center'}))}}
@@ -888,9 +914,8 @@ function notes(){
 }
 
 addEventListener('claude:export',e=>e.detail.setRows('main',opens.map(o=>({'Вопрос':o.q,'Ответ':o.a}))));
-addEventListener('hashchange',()=>{const x=location.hash.slice(1)||'home';if(x!==cur&&MODES.some(m=>m[0]===x)){store.back=null;srcTarget=null;go(x)}});
+addEventListener('hashchange',()=>{const x=location.hash.slice(1)||'home';if(x!==cur&&MODES.some(m=>m[0]===x)){srcTarget=null;go(x)}});
 const h=location.hash.slice(1);
-if(h==='src'&&store.back)store.back=null;
 go(MODES.some(m=>m[0]===h)?h:'home');
 }
 </script>
